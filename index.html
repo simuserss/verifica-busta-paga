@@ -73,11 +73,14 @@ details .body{padding:0 14px 12px}
 .vcard{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
 .vcard label{font-size:12px;color:var(--muted);display:block;margin-top:4px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.rule{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr) 52px 30px;gap:4px;align-items:center;margin:4px 0}
+.rule{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 64px 78px 30px;gap:4px;align-items:center;margin:4px 0}
 .rule input,.rule select{padding:6px 4px;font-size:13px;width:100%;min-width:0}
 .rule .del{padding:2px}
 .err{color:var(--red);font-size:14px;margin:6px 0}
 .okmsg{color:var(--ok);font-size:14px;margin:6px 0}
+.var{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:2px 0 4px 8px}
+.var input{padding:4px;font-size:13px;width:auto}
+button.link{background:none;border:0;color:var(--accent);font-size:12px;padding:0;cursor:pointer;text-decoration:underline}
 ul.rel{padding-left:18px;margin:4px 0}
 ul.rel li{margin:6px 0;font-size:14px}
 #statoAccount{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px;font-size:12px}
@@ -178,12 +181,12 @@ function defaultLegenda(){
       {att:'prenotte',variante:'orario',quando:'festivo',codice:'20015',misura:'fissa',q:2,tariffa:2.74,nota:'ore 22–24'},
       {att:'prenotte',variante:'straordinario',quando:'feriale',codice:'20015',misura:'fissa',q:2,tariffa:2.74,nota:'pagamento ordinario'},
       {att:'prenotte',variante:'straordinario',quando:'feriale',codice:'20015',misura:'fissa',q:-2,tariffa:2.74,nota:'tolto: diventa straordinario'},
-      {att:'prenotte',variante:'straordinario',quando:'feriale',codice:'20026',misura:'fissa',q:2,tariffa:30.72,nota:'ore 20–22'},
-      {att:'prenotte',variante:'straordinario',quando:'feriale',codice:'20027',misura:'fissa',q:2,tariffa:34.73,nota:'ore 22–24'},
+      {att:'prenotte',variante:'straordinario',quando:'feriale',codice:'20026',misura:'fissa',q:2,tariffa:28.72,variazioni:[{dal:'2026-03',tariffa:30.72}],nota:'ore 20–22'},
+      {att:'prenotte',variante:'straordinario',quando:'feriale',codice:'20027',misura:'fissa',q:2,tariffa:32.33,variazioni:[{dal:'2026-03',tariffa:34.73}],nota:'ore 22–24'},
       {att:'prenotte',variante:'straordinario',quando:'festivo',codice:'20015',misura:'fissa',q:2,tariffa:2.74,nota:'pagamento ordinario'},
       {att:'prenotte',variante:'straordinario',quando:'festivo',codice:'20015',misura:'fissa',q:-2,tariffa:2.74,nota:'tolto: diventa straordinario'},
-      {att:'prenotte',variante:'straordinario',quando:'festivo',codice:'20027',misura:'fissa',q:2,tariffa:34.73,nota:'ore 20–22'},
-      {att:'prenotte',variante:'straordinario',quando:'festivo',codice:'20028',misura:'fissa',q:2,tariffa:40.07,nota:'ore 22–24'},
+      {att:'prenotte',variante:'straordinario',quando:'festivo',codice:'20027',misura:'fissa',q:2,tariffa:32.33,variazioni:[{dal:'2026-03',tariffa:34.73}],nota:'ore 20–22'},
+      {att:'prenotte',variante:'straordinario',quando:'festivo',codice:'20028',misura:'fissa',q:2,tariffa:37.14,variazioni:[{dal:'2026-03',tariffa:40.07}],nota:'ore 22–24'},
       {att:'diurno',variante:'6',quando:'sempre',codice:'20213',misura:'fissa',q:1,tariffa:60,nota:''},
       {att:'diurno',variante:'12',quando:'sempre',codice:'20213',misura:'fissa',q:2,tariffa:60,nota:'vale come 2 turni da 6 ore'},
       {att:'docenza',variante:'orario',quando:'sempre',codice:'20059',misura:'ore',q:1,tariffa:6,nota:'6 € l\'ora'},
@@ -220,11 +223,19 @@ function load(){
   }catch(e){ storageOK = false; }
   return null;
 }
-function nuovoStato(){ return {versione:2,categoria:'PS',attivita:{},buste:[],legenda:defaultLegenda(),verificate:{},ignorate:{}}; }
+function nuovoStato(){ return {versione:2,categoria:'PS',attivita:{},buste:[],legenda:Object.assign(defaultLegenda(),{tariffeDatate:true}),verificate:{},ignorate:{}}; }
 let S = load() || nuovoStato();
-// aggiunge alla legenda salvata le attività nuove (es. M2) che non hanno ancora regole
-(function(){ const D=defaultLegenda(); for(const t of Object.keys(ACT)) if(!S.legenda.regole.some(r=>r.att===t)) S.legenda.regole.push(...D.regole.filter(r=>r.att===t));
-  for(const r of S.legenda.regole) if(r.att==='m2' && r.misura==='ore'){ r.misura='fissa'; r.q=6; r.nota='6 ore, solo indennità festiva'; } })();
+function migraLegenda(){
+  const D=defaultLegenda(); for(const t of Object.keys(ACT)) if(!S.legenda.regole.some(r=>r.att===t)) S.legenda.regole.push(...D.regole.filter(r=>r.att===t));
+  for(const r of S.legenda.regole) if(r.att==='m2' && r.misura==='ore'){ r.misura='fissa'; r.q=6; r.nota='6 ore, solo indennità festiva'; }
+  // straordinari: tariffa vecchia fino a febbraio 2026, nuova da marzo 2026
+  if(!S.legenda.tariffeDatate){
+    const vecchie={'20026':[30.72,28.72],'20027':[34.73,32.33],'20028':[40.07,37.14]};
+    for(const r of S.legenda.regole){ const x=vecchie[String(r.codice).trim()]; if(x && !(r.variazioni||[]).length && Math.abs(Number(r.tariffa)-x[0])<0.001){ r.tariffa=x[1]; r.variazioni=[{dal:'2026-03',tariffa:x[0]}]; } }
+    S.legenda.tariffeDatate=true;
+  }
+}
+migraLegenda();
 function save(){
   salvaLocale();
   aggiornaContatore();
@@ -297,8 +308,14 @@ function regoleAttivita(a, giorno){
     && (r.quando==='sempre' || (r.quando==='festivo')===fest) && voceDi(r.codice));
 }
 function quantitaRegola(r, a){ return r.misura==='ore' ? (Number(r.q)||0)*(Number(a.ore)||0) : (Number(r.q)||0); }
+// tariffa valida in un certo mese (ym = 'AAAA-MM'): quella base, oppure l'ultima variazione iniziata entro quel mese
+function tariffaPer(r, ym){
+  let t=Number(r.tariffa)||0, dal='';
+  for(const v of (r.variazioni||[])) if(v.dal && v.dal<=ym && v.dal>=dal){ t=Number(v.tariffa)||0; dal=v.dal; }
+  return t;
+}
 function vociAttesa(a, giorno){ // [{codice, q, eur, nota}]
-  return regoleAttivita(a, giorno).map(r=>{ const q=quantitaRegola(r,a); return {codice:voceDi(r.codice).codice, q, eur:q*(Number(r.tariffa)||0), tariffa:Number(r.tariffa)||0, nota:r.nota}; });
+  return regoleAttivita(a, giorno).map(r=>{ const q=quantitaRegola(r,a), t=tariffaPer(r, giorno.slice(0,7)); return {codice:voceDi(r.codice).codice, q, eur:q*t, tariffa:t, nota:r.nota}; });
 }
 // attese[ym][codice] = {q, eur, righe:[]}
 function calcolaAttese(){
@@ -603,6 +620,23 @@ function calcolaRisultati(){
     const problema=['❌','⚠️','➕'].includes(st.ic);
     out.push({ym,v,a,p,st,key,imp,problema, verificata: problema && ver && ver.impronta===imp, cambiata: problema && ver && ver.impronta!==imp, registrato:reg.has(ym)});
   }
+  // B) se una voce non torna nei singoli mesi ma torna sommando mesi vicini (entro 3 mesi), è "pagata in un mese diverso"
+  const perVoce={};
+  for(const r of out) if(r.problema && !r.verificata) (perVoce[r.v.codice]=perVoce[r.v.codice]||[]).push(r);
+  for(const lista of Object.values(perVoce)){
+    lista.sort((a,b)=>a.ym.localeCompare(b.ym));
+    const diff=r=>(r.p?r.p.eur:0)-(r.a?r.a.eur:0);
+    let i=0;
+    while(i<lista.length){
+      let trovato=-1, somma=diff(lista[i]);
+      for(let j=i+1;j<lista.length && mesiTra(lista[i].ym,lista[j].ym)<=3;j++){ somma+=diff(lista[j]); if(Math.abs(somma)<=0.5){ trovato=j; break; } }
+      if(trovato<0){ i++; continue; }
+      const gruppo=lista.slice(i,trovato+1), nomi=gruppo.map(r=>nomeMese(r.ym)).join(', ');
+      const totA=gruppo.reduce((t,r)=>t+(r.a?r.a.eur:0),0), totP=gruppo.reduce((t,r)=>t+(r.p?r.p.eur:0),0);
+      for(const r of gruppo){ r.problema=false; r.compensato=nomi; r.st={ic:'↔️',t:'non torna nel singolo mese, ma sommando '+nomi+' il totale è giusto ('+euro(totA)+' attesi, '+euro(totP)+' pagati): probabilmente pagato come se fosse di un mese diverso'}; }
+      i=trovato+1;
+    }
+  }
   return out;
 }
 function aggiornaContatore(){
@@ -622,7 +656,7 @@ function renderVerifica(){
   let h='';
   if(!S.buste.length) h+='<div class="info">Non hai ancora incollato nessuna busta paga. Le voci risultano "in attesa" finché non la aggiungi nella scheda <b>Busta paga</b>.</div>';
   if(!mesi.length) h+='<div class="card"><p class="muted">Niente da verificare: segna le attività nel calendario e incolla le buste paga.</p></div>';
-  const ordine=['❌','⚠️','➕','⏳','✅'];
+  const ordine=['❌','⚠️','➕','⏳','↔️','✅'];
   for(const ym of mesi){
     const righe=[]; let peggiore='✅', totA=0, totP=0;
     for(const r of ris.filter(x=>x.ym===ym)){
@@ -636,7 +670,7 @@ function renderVerifica(){
     righe.push('<tr><td><b>Totale</b></td><td><b>'+euro(totA)+'</b></td><td><b>'+euro(totP)+'</b></td><td></td></tr>');
     h+='<details'+(ym===mesi[0]?' open':'')+'><summary><span style="text-transform:capitalize">'+nomeMese(ym)+'</span><span>'+peggiore+'</span></summary><div class="body"><table><tr><th>Voce</th><th>Atteso</th><th>Pagato</th><th></th></tr>'+righe.join('')+'</table></div></details>';
   }
-  h+='<div class="card muted">✅ corretto · ⏳ in attesa (normale fino a circa 4 mesi) · ⚠️ pagato meno del previsto o tariffa diversa · ❌ non pagato · ➕ pagato più del previsto · ☑️ verificata da te · ℹ️ solo informativo</div>';
+  h+='<div class="card muted">✅ corretto · ⏳ in attesa (normale fino a circa 4 mesi) · ⚠️ pagato meno del previsto o tariffa diversa · ❌ non pagato · ➕ pagato più del previsto · ↔️ pagato in un mese diverso · ☑️ verificata da te · ℹ️ solo informativo</div>';
   document.getElementById('tab-verifica').innerHTML=h;
 }
 function renderRisolvere(){
@@ -662,7 +696,7 @@ function renderRisolvere(){
 }
 
 /* ================= RELAZIONE (controlli automatici) ================= */
-const APP_VERSIONE='2026-11-28';
+const APP_VERSIONE='2026-11-28b';
 // codici che non riguardano i turni (stipendio, indennità fisse, tredicesima, risultato…): ignorati di partenza
 const IGNORATE_DEFAULT=['10001','10007','10008','10009','10029','10034','10048','10049','10050','10116','13001','13005','13015','13017','13024','13025','13026','13073','25001','25003','25073'];
 function ignorata(c){ S.ignorate=S.ignorate||{}; if(c in S.ignorate) return !!S.ignorate[c]; return IGNORATE_DEFAULT.includes(c); }
@@ -687,14 +721,14 @@ function calcolaRelazione(){
     for(const t of (b.nonLette||[])) male.push({testo:'Busta di '+nomeMese(b.mese)+': riga non letta → '+(relImporti?t:t.replace(/-?\d[\d.]*,\d+/g,'…'))});
   }
   sez.push({titolo:'2. Righe lette male o non lette', vuoto:'Nessuna.', righe:male});
-  // 3. differenze che si ripetono
+  // 3. differenze che si ripetono (le voci segnate come verificate non compaiono)
   const ris=calcolaRisultati(), perVoce={};
-  for(const r of ris) if(r.problema){ (perVoce[r.v.codice]=perVoce[r.v.codice]||{v:r.v,lista:[]}).lista.push(r); }
+  for(const r of ris) if(r.problema && !r.verificata){ (perVoce[r.v.codice]=perVoce[r.v.codice]||{v:r.v,lista:[]}).lista.push(r); }
   const controllati={}; for(const r of ris) if(r.registrato && r.v.verifica!=='mostra') controllati[r.v.codice]=(controllati[r.v.codice]||0)+1;
   const ricorrenti=[];
   for(const [c,x] of Object.entries(perVoce)){
     if(x.lista.length<2) continue;
-    const det=x.lista.sort((a,b)=>a.ym.localeCompare(b.ym)).map(r=>nomeMese(r.ym)+': attesi '+fmtQ(r.a?r.a.q:0,r.v.unita)+(relImporti?' ('+euro(r.a?r.a.eur:0)+')':'')+', pagati '+fmtQ(r.p?r.p.q:0,r.v.unita)+(relImporti?' ('+euro(r.p?r.p.eur:0)+')':'')+' '+r.st.ic);
+    const det=x.lista.sort((a,b)=>a.ym.localeCompare(b.ym)).map(r=>nomeMese(r.ym)+': attesi '+fmtQ(r.a?r.a.q:0,r.v.unita)+(relImporti?' ('+euro(r.a?r.a.eur:0)+')':'')+', pagati '+(r.p&&r.p.senzaQta&&!r.p.q ? (relImporti?euro(r.p.eur):'(importo omesso)') : fmtQ(r.p?r.p.q:0,r.v.unita)+(relImporti?' ('+euro(r.p?r.p.eur:0)+')':''))+' '+r.st.ic);
     const rapp=x.lista.filter(r=>r.a&&r.p&&r.a.eur>0).map(r=>r.p.eur/r.a.eur);
     let schema='';
     if(rapp.length>=2){ const m=rapp.reduce((s,v)=>s+v,0)/rapp.length; if(rapp.every(v=>Math.abs(v-m)<=0.1)) schema=' Schema: pagato sempre circa il '+Math.round(m*100)+'% del previsto.'; }
@@ -703,11 +737,14 @@ function calcolaRelazione(){
     ricorrenti.push({testo:c+' '+x.v.descr+' — non torna in '+x.lista.length+' mesi su '+(controllati[c]||x.lista.length)+' controllati.'+schema+'\n     '+det.join('\n     ')});
   }
   sez.push({titolo:'3. Differenze che si ripetono in più mesi', vuoto:'Nessuna.', righe:ricorrenti});
+  // pagamenti spostati tra mesi (non sono errori)
+  const comp={}; for(const r of ris) if(r.compensato){ const k=r.v.codice+'|'+r.compensato; comp[k]=comp[k]||{v:r.v,testo:r.st.t}; }
+  sez.push({titolo:'3b. Pagamenti probabilmente spostati tra mesi (il totale torna, non sono errori)', vuoto:'Nessuno.', righe:Object.values(comp).map(x=>({testo:x.v.codice+' '+x.v.descr+' — '+(relImporti?x.testo:x.testo.replace(/\([^)]*€[^)]*\)/,''))}))});
   // 4. tariffe diverse dalla legenda
   const tar={};
   for(const b of S.buste) for(const r of b.righe){
     const v=voceDi(r.codice); if(!v || r.unit==null || !r.qta) continue;
-    const prev=[...new Set(S.legenda.regole.filter(g=>codiciVoce(v).includes(String(g.codice).trim()) && Number(g.q)>0).map(g=>Number(g.tariffa)))];
+    const prev=[...new Set(S.legenda.regole.filter(g=>codiciVoce(v).includes(String(g.codice).trim()) && Number(g.q)>0).map(g=>tariffaPer(g, r.comp)))];
     if(!prev.length || prev.some(t=>Math.abs(t-r.unit)<=0.005)) continue;
     const k=v.codice+'|'+r.unit; const x=tar[k]=tar[k]||{v,unit:r.unit,prev,mesi:new Set()}; x.mesi.add(nomeMese(r.comp));
   }
@@ -771,15 +808,18 @@ function renderRelazione(){
 
 /* ================= LEGENDA ================= */
 let mostraTutte=false;
+function mesePrima(ym){ let [y,m]=ym.split('-').map(Number); m--; if(m<1){m=12;y--;} return y+'-'+pad(m); }
 function tariffeVoce(v){
   const per = v.unita==='turni' ? '€ a turno' : v.unita==='ore' ? '€ l\'ora' : '€ a unità';
   const viste={}, out=[];
   for(const r of S.legenda.regole){
     if(!codiciVoce(v).includes(String(r.codice).trim()) || !(Number(r.q)>0)) continue;
     const t=ACT[r.att]; const chi=t.label+(r.variante&&t.varianti?' ('+t.varianti[r.variante].toLowerCase().replace(/^(no|sì), (come )?/,'')+')':'');
-    const k=num(r.tariffa,2); (viste[k]=viste[k]||[]).includes(chi) || viste[k].push(chi);
+    const vv=(r.variazioni||[]).filter(x=>x.dal).sort((a,b)=>a.dal.localeCompare(b.dal));
+    const k=!vv.length ? num(r.tariffa,2)+' '+per : num(r.tariffa,2)+' '+per+' fino a '+nomeMese(mesePrima(vv[0].dal))+vv.map((x,i)=>', poi '+num(x.tariffa,2)+' '+per+' da '+nomeMese(x.dal)+(vv[i+1]?' a '+nomeMese(mesePrima(vv[i+1].dal)):'')).join('');
+    (viste[k]=viste[k]||[]).includes(chi) || viste[k].push(chi);
   }
-  for(const [k,chi] of Object.entries(viste)) out.push('<b>'+k+' '+per+'</b> <span class="muted">— '+esc(chi.join(', '))+'</span>');
+  for(const [k,chi] of Object.entries(viste)) out.push('<b>'+k+'</b> <span class="muted">— '+esc(chi.join(', '))+'</span>');
   return out.length ? out.join('<br>') : '<span class="muted">nessuna attività collegata</span>';
 }
 function renderLegenda(){
@@ -802,7 +842,7 @@ function renderLegenda(){
   });
   h+='<button class="btn2" id="addV">+ Aggiungi voce</button></div>';
 
-  h+='<div class="card"><h2>Come viene pagata ogni attività</h2><p class="muted">Per ogni attività del calendario: quali voci aspettarsi in busta paga, quante ore o turni e a quale tariffa. "Feriale" e "festivo" si riferiscono al giorno in cui l\'attività inizia.</p><datalist id="codici">'+L.voci.map(v=>'<option value="'+esc(v.codice)+'">'+esc(v.descr)+'</option>').join('')+'</datalist>';
+  h+='<div class="card"><h2>Come viene pagata ogni attività</h2><p class="muted">Per ogni attività del calendario: quali voci aspettarsi in busta paga, quante ore o turni e a quale tariffa. "Feriale" e "festivo" si riferiscono al giorno in cui l\'attività inizia. Se una tariffa cambia, usa "+ tariffa diversa da un certo mese": i turni precedenti restano controllati con la tariffa vecchia.</p><datalist id="codici">'+L.voci.map(v=>'<option value="'+esc(v.codice)+'">'+esc(v.descr)+'</option>').join('')+'</datalist>';
   for(const t of Object.keys(ACT)){
     const varianti = ACT[t].varianti ? Object.entries(ACT[t].varianti) : [['','—']];
     h+='<h3>'+ACT[t].label+'</h3>';
@@ -816,6 +856,8 @@ function renderLegenda(){
         h+='<input data-rf="tariffa" type="number" step="0.01" value="'+r.tariffa+'">';
         h+='<button class="del" data-delr="'+i+'" aria-label="Elimina">✕</button></div>';
         if(r.nota) h+='<div class="muted" style="font-size:12px;margin:-2px 0 4px">↳ '+esc(r.nota)+'</div>';
+        (r.variazioni||[]).forEach((x,j)=>{ h+='<div class="var" data-r="'+i+'" data-j="'+j+'"><span>↳ dal mese</span><input type="month" data-vf="dal" value="'+esc(x.dal)+'"><span>tariffa €</span><input type="number" step="0.01" data-vf="tariffa" value="'+x.tariffa+'"><button class="del" data-delvar="1" aria-label="Elimina">✕</button></div>'; });
+        h+='<div style="margin:-2px 0 6px"><button class="link" data-addvar="'+i+'">+ tariffa diversa da un certo mese</button></div>';
       });
       h+='<button class="btn2" style="font-size:13px;padding:5px 10px" data-addr="'+t+'" data-addv="'+vk+'">+ riga</button>';
     }
@@ -836,6 +878,12 @@ function renderLegenda(){
     const r=L.regole[+row.dataset.r];
     row.querySelectorAll('[data-rf]').forEach(inp=>inp.onchange=()=>{ const f=inp.dataset.rf; r[f]= (f==='q'||f==='tariffa') ? (parseFloat(inp.value)||0) : inp.value.trim(); save(); });
   });
+  el.querySelectorAll('.var').forEach(row=>{
+    const r=L.regole[+row.dataset.r], j=+row.dataset.j;
+    row.querySelectorAll('[data-vf]').forEach(inp=>inp.onchange=()=>{ r.variazioni[j][inp.dataset.vf]= inp.dataset.vf==='tariffa' ? (parseFloat(inp.value)||0) : inp.value; save(); renderLegenda(); });
+    row.querySelector('[data-delvar]').onclick=()=>{ r.variazioni.splice(j,1); save(); renderLegenda(); };
+  });
+  el.querySelectorAll('[data-addvar]').forEach(b=>b.onclick=()=>{ const r=L.regole[+b.dataset.addvar]; r.variazioni=r.variazioni||[]; r.variazioni.push({dal:oggi().slice(0,7),tariffa:Number(r.tariffa)||0}); save(); renderLegenda(); });
   el.querySelectorAll('[data-delr]').forEach(b=>b.onclick=()=>{ L.regole.splice(+b.dataset.delr,1); save(); renderLegenda(); });
   el.querySelectorAll('[data-addr]').forEach(b=>b.onclick=()=>{ const t=b.dataset.addr; L.regole.push({att:t,variante:b.dataset.addv,quando:'sempre',codice:'',misura:ACT[t].ore?'ore':'fissa',q:1,tariffa:0,nota:''}); save(); renderLegenda(); });
   el.querySelector('#reset').onclick=()=>conferma('Ripristinare la legenda iniziale? Le tue modifiche alla legenda andranno perse (calendario e buste paga restano).','Ripristina',()=>{ S.legenda=defaultLegenda(); save(); renderLegenda(); });
@@ -991,7 +1039,7 @@ function salvaLocale(){
 function sistemaStato(){
   S.buste=S.buste||[]; S.attivita=S.attivita||{}; S.verificate=S.verificate||{};
   if(!S.legenda || !S.legenda.versione) S.legenda=defaultLegenda();
-  const D=defaultLegenda(); for(const t of Object.keys(ACT)) if(!S.legenda.regole.some(r=>r.att===t)) S.legenda.regole.push(...D.regole.filter(r=>r.att===t));
+  migraLegenda();
 }
 function esci(msg){
   clearTimeout(timerSync); clearTimeout(timerInattivita);
