@@ -78,6 +78,8 @@ details .body{padding:0 14px 12px}
 .rule .del{padding:2px}
 .err{color:var(--red);font-size:14px;margin:6px 0}
 .okmsg{color:var(--ok);font-size:14px;margin:6px 0}
+.avvisoAI{background:#fde8e8;border:2px solid #c62828;color:#8e1111;border-radius:10px;padding:10px 12px;margin:8px 12px;font-size:14px;line-height:1.4}
+@media(min-width:800px){.avvisoAI{max-width:756px;margin:8px auto}}
 .var{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:2px 0 4px 8px}
 .var input{padding:4px;font-size:13px;width:auto}
 button.link{background:none;border:0;color:var(--accent);font-size:12px;padding:0;cursor:pointer;text-decoration:underline}
@@ -105,6 +107,7 @@ ul.rel li{margin:6px 0;font-size:14px}
   <h1>Verifica turni pagati</h1>
   <div id="statoAccount"></div>
 </header>
+<div class="avvisoAI"><b>⚠️ Attenzione:</b> questa app è solo uno strumento di controllo personale e non ha valore ufficiale. È stata realizzata con l'aiuto dell'intelligenza artificiale e può contenere errori. Ogni differenza che trovi va verificata sulla busta paga e con l'ufficio presenze prima di qualsiasi richiesta.</div>
 <div id="storageWarn"></div>
 <nav id="tabs">
   <button data-tab="cal" class="on">Calendario</button>
@@ -129,6 +132,7 @@ ul.rel li{margin:6px 0;font-size:14px}
 <script>
 "use strict";
 /* ================= costanti ================= */
+const AVVISO_AI = "<b>⚠️ Attenzione:</b> questa app è solo uno strumento di controllo personale e non ha valore ufficiale. È stata realizzata con l'aiuto dell'intelligenza artificiale e può contenere errori. Ogni differenza che trovi va verificata sulla busta paga e con l'ufficio presenze prima di qualsiasi richiesta.";
 const KEY = 'verificaTurniPagati_v2', KEY_V1 = 'verificaTurniPagati_v1';
 const MESI = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
 const GIORNI = ['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
@@ -696,7 +700,7 @@ function renderRisolvere(){
 }
 
 /* ================= RELAZIONE (controlli automatici) ================= */
-const APP_VERSIONE='2026-11-28b';
+const APP_VERSIONE='2026-11-30';
 // codici che non riguardano i turni (stipendio, indennità fisse, tredicesima, risultato…): ignorati di partenza
 const IGNORATE_DEFAULT=['10001','10007','10008','10009','10029','10034','10048','10049','10050','10116','13001','13005','13015','13017','13024','13025','13026','13073','25001','25003','25073'];
 function ignorata(c){ S.ignorate=S.ignorate||{}; if(c in S.ignorate) return !!S.ignorate[c]; return IGNORATE_DEFAULT.includes(c); }
@@ -1142,7 +1146,7 @@ function mostraStato(){
 function schermata(html){
   let ov=document.getElementById('benvenuto');
   if(!ov){ ov=document.createElement('div'); ov.id='benvenuto'; document.body.appendChild(ov); }
-  ov.innerHTML='<div class="bv"><h1>Verifica turni pagati</h1>'+html+'</div>'; ov.hidden=false;
+  ov.innerHTML='<div class="bv"><h1>Verifica turni pagati</h1><div class="avvisoAI" style="margin:0 0 14px">'+AVVISO_AI+'</div>'+html+'</div>'; ov.hidden=false;
   return ov;
 }
 function chiudiSchermata(){ const ov=document.getElementById('benvenuto'); if(ov){ ov.hidden=true; ov.innerHTML=''; } mostraStato(); controllaInattivita(); render(); }
