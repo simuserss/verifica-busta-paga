@@ -80,6 +80,7 @@ details .body{padding:0 14px 12px}
 .okmsg{color:var(--ok);font-size:14px;margin:6px 0}
 .riep div{padding:5px 0;border-bottom:1px solid var(--line);font-size:14px}
 .riep .ric{display:inline-block;width:22px}
+.btn.piccolo{padding:3px 10px;font-size:12px}
 .avvisoAI{background:#fde8e8;border:2px solid #c62828;color:#8e1111;border-radius:10px;padding:10px 12px;margin:8px 12px;font-size:14px;line-height:1.4}
 @media(min-width:800px){.avvisoAI{max-width:756px;margin:8px auto}}
 .var{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:2px 0 4px 8px}
@@ -115,7 +116,7 @@ ul.rel li{margin:6px 0;font-size:14px}
   <button data-tab="cal" class="on">Calendario</button>
   <button data-tab="busta">Busta paga</button>
   <button data-tab="verifica">Verifica</button>
-  <button data-tab="risolvere" id="tabRis">Da risolvere</button>
+  <button data-tab="risolvere" id="tabRis">Dettagli da leggere</button>
   <button data-tab="relazione">Relazione</button>
   <button data-tab="legenda">Legenda</button>
   <button data-tab="dati">Dati</button>
@@ -648,7 +649,7 @@ function calcolaRisultati(){
   return out;
 }
 function aggiornaContatore(){
-  try{ const n=calcolaRisultati().filter(r=>r.problema&&!r.verificata).length; document.getElementById('tabRis').textContent='Da risolvere'+(n?' ('+n+')':''); }catch(e){}
+  try{ const n=calcolaRisultati().filter(r=>r.problema&&!r.verificata).length; document.getElementById('tabRis').textContent='Dettagli da leggere'+(n?' ('+n+')':''); }catch(e){}
 }
 function cellaAtteso(r){ return !r.a ? '—' : fmtQ(r.a.q,r.v.unita)+'<br><span class="muted">'+euro(r.a.eur)+'</span>'; }
 function cellaPagato(r){ return !r.p ? '—' : (r.p.senzaQta && !r.p.q ? '' : fmtQ(r.p.q,r.v.unita)+'<br>')+'<span class="muted">'+euro(r.p.eur)+'</span>'; }
@@ -714,7 +715,7 @@ function renderVerifica(){
   const righeRiep=delMese.filter(r=>r.v.verifica!=='mostra' && r.st.ic!=='ℹ️');
   if(!registrato && delMese.length) h+='<div class="info">In questo mese non hai segnato attività nel calendario: i pagamenti sono mostrati sotto, ma non vengono controllati.</div>';
   if(registrato && righeRiep.length){
-    h+='<div class="riep">'+righeRiep.sort((a,b)=>ORDINE_GIORNO.indexOf(iconaRis(a))-ORDINE_GIORNO.indexOf(iconaRis(b))).map(r=>'<div><span class="ric">'+iconaRis(r)+'</span> <b>'+esc(r.v.descr.toLowerCase())+'</b> <span class="muted">('+r.v.codice+')</span>: '+esc(testoBreveRis(r))+'</div>').join('')+'</div>';
+    h+='<div class="riep">'+righeRiep.sort((a,b)=>ORDINE_GIORNO.indexOf(iconaRis(a))-ORDINE_GIORNO.indexOf(iconaRis(b))).map(r=>'<div><span class="ric">'+iconaRis(r)+'</span> <b>'+esc(r.v.descr.toLowerCase())+'</b> <span class="muted">('+r.v.codice+')</span>: '+esc(testoBreveRis(r))+(pulsanteVerifica(r)?' '+pulsanteVerifica(r):'')+'</div>').join('')+'</div>';
   } else if(registrato) h+='<p class="muted">Nessuna voce da controllare in questo mese.</p>';
   // calendario
   const primo=ymd(y,m,1), sposta=(parseD(primo).getUTCDay()+6)%7, nGiorni=new Date(Date.UTC(y,m,0)).getUTCDate(), oggiS=oggi();
@@ -736,6 +737,7 @@ function renderVerifica(){
   el.querySelector('#vprev').onclick=()=>{ vistaVer.m--; if(vistaVer.m<1){vistaVer.m=12;vistaVer.y--;} renderVerifica(); };
   el.querySelector('#vnext').onclick=()=>{ vistaVer.m++; if(vistaVer.m>12){vistaVer.m=1;vistaVer.y++;} renderVerifica(); };
   el.querySelectorAll('.day').forEach(x=>x.onclick=()=>dettaglioGiornoVerifica(x.dataset.d, perVoce));
+  collegaVerifica(el);
 }
 function dettaglioGiornoVerifica(s, perVoce){
   const atts=S.attivita[s]||[];
@@ -747,37 +749,89 @@ function dettaglioGiornoVerifica(s, perVoce){
     for(const x of vociAttesa(a,s)){
       const r=perVoce[x.codice], v=voceDi(x.codice);
       h+='<li><b>'+x.codice+'</b> '+esc(v.descr)+': questo giorno '+(x.q>0?'+':'')+fmtQ(x.q,v.unita)+' = '+euro(x.eur)
-        +'<br><span class="muted">Nel mese: '+(r?(v.verifica==='mostra'?'voce non controllata':iconaRis(r)+' '+esc(testoBreveRis(r))):'nessun dato')+'</span></li>';
+        +'<br><span class="muted">Nel mese: '+(r?(v.verifica==='mostra'?'voce non controllata':iconaRis(r)+' '+esc(testoBreveRis(r))):'nessun dato')+'</span>'+(r&&v.verifica!=='mostra'&&pulsanteVerifica(r)?'<br>'+pulsanteVerifica(r):'')+'</li>';
     }
     h+='</ul></div>';
   }
   h+='<div class="row"><button class="btn2" id="chiudiG">Chiudi</button></div>';
   apriModal(h); document.getElementById('chiudiG').onclick=chiudiModal;
+  collegaVerifica(document.getElementById('modalBody'), ()=>{ chiudiModal(); render(); });
+}
+// pulsanti "Segna come verificata" / "Annulla" usati in più schede
+function pulsanteVerifica(r){
+  if(r.verificata) return '<button class="btn2 piccolo" data-riapri="'+r.key+'">Annulla verifica</button>';
+  if(r.problema) return '<button class="btn piccolo" data-ver="'+r.key+'" data-imp="'+r.imp+'">Segna come verificata</button>';
+  return '';
+}
+function collegaVerifica(el, dopo){
+  el.querySelectorAll('[data-ver]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); S.verificate[b.dataset.ver]={impronta:b.dataset.imp,data:new Date().toLocaleDateString('it-IT')}; save(); (dopo||render)(); });
+  el.querySelectorAll('[data-riapri]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); delete S.verificate[b.dataset.riapri]; save(); (dopo||render)(); });
+}
+// giorni del calendario che generano una voce in un mese
+function giorniDellaVoce(r){
+  const g=[];
+  for(const [giorno,atts] of Object.entries(S.attivita).sort()){
+    if(!giorno.startsWith(r.ym)) continue;
+    for(const a of atts) if(vociAttesa(a,giorno).some(x=>x.codice===r.v.codice && x.q!==0)) g.push(parseD(giorno).getUTCDate()+' ('+etichettaBreve(a)+')');
+  }
+  return g;
+}
+function elencoGiorni(g, ym){ if(!g.length) return ''; const mese=MESI[+ym.slice(5,7)-1]; return (g.length===1?g[0]:g.slice(0,-1).join(', ')+' e '+g[g.length-1])+' '+mese; }
+function spiegazione(r){
+  const recente = mesiTra(r.ym, oggi().slice(0,7)) <= 4;
+  const ic=r.st.ic;
+  if(ic==='❌') return recente ? 'Non è ancora arrivato nessun pagamento. Il mese è recente: può ancora arrivare nelle prossime buste.' : 'Dopo più di 4 mesi non risulta nessun pagamento: conviene chiedere all\'ufficio presenze.';
+  if(ic==='⚠️' && /tariffa/.test(r.st.t)) return 'Le ore o i turni sono giusti, ma la tariffa pagata è diversa. Controlla in Legenda se la tariffa è aggiornata; se lo è, chiedi all\'ufficio presenze.';
+  if(ic==='⚠️') return recente ? 'Pagato meno del previsto. Il mese è recente: il resto può ancora arrivare nelle prossime buste.' : 'Pagato meno del previsto: conviene chiedere all\'ufficio presenze. La busta paga non dice quale giorno manca.';
+  if(ic==='➕'){
+    const att=r.a?(Math.abs(r.a.q)>0.001||r.a.eur):0;
+    return att ? 'Pagato più del previsto. Può essere un turno che non hai segnato nel calendario, o qualche minuto in più dovuto alla timbratura. Se ti torna, premi «Segna come verificata».'
+               : 'È stato pagato qualcosa che nel calendario di questo mese non c\'è: forse un turno non ancora segnato. Controlla il calendario; se è tutto giusto, premi «Segna come verificata».';
+  }
+  return r.st.t;
 }
 function renderRisolvere(){
-  const ris=calcolaRisultati().filter(r=>r.problema);
+  const ris=calcolaRisultati().filter(r=>r.problema).sort((a,b)=>b.ym.localeCompare(a.ym));
   const aperte=ris.filter(r=>!r.verificata), chiuse=ris.filter(r=>r.verificata);
   const blocco=(r,chiusa)=>{
-    const diff=(r.p?r.p.eur:0)-(r.a?r.a.eur:0);
-    return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b style="text-transform:capitalize">'+nomeMese(r.ym)+' — '+r.v.codice+'</b><span>'+(chiusa?'☑️':r.st.ic)+'</span></div><div class="muted">'+esc(r.v.descr)+'</div>'
-      +'<table style="margin-top:6px"><tr><th>Atteso</th><th>Pagato</th><th>Differenza</th></tr><tr><td>'+cellaAtteso(r)+'</td><td>'+cellaPagato(r)+'</td><td><b>'+(diff>0?'+':'')+euro(diff)+'</b></td></tr></table>'
-      +'<p style="margin:6px 0">'+r.st.t+(r.cambiata?' — <b>cambiata dopo la tua verifica</b>':'')+'</p>'+dettagli(r)
-      +(chiusa?'<div class="muted" style="margin-top:6px">Verificata il '+esc(S.verificate[r.key].data)+'</div><div class="row"><button class="btn2" data-riapri="'+r.key+'">Rimetti tra le irrisolte</button></div>'
-              :'<div class="row"><button class="btn" data-ver="'+r.key+'" data-imp="'+r.imp+'">Segna come verificata</button></div>')+'</div>';
+    const diff=(r.p?r.p.eur:0)-(r.a?r.a.eur:0), g=giorniDellaVoce(r);
+    const usaQ=!r.p||!r.p.senzaQta;
+    return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b><span style="text-transform:capitalize">'+nomeMese(r.ym)+'</span> — '+esc(r.v.descr)+'</b><span>'+(chiusa?'☑️':r.st.ic)+'</span></div><div class="muted">voce '+r.v.codice+'</div>'
+      +'<ul class="rel">'
+      +'<li><b>Ti aspettavi:</b> '+(r.a?(usaQ?fmtQ(r.a.q,r.v.unita)+', ':'')+euro(r.a.eur):'niente')+(g.length?' — giorni: '+esc(elencoGiorni(g,r.ym)):'')+'</li>'
+      +'<li><b>Ti hanno pagato:</b> '+(r.p?(usaQ&&!r.p.senzaQta?fmtQ(r.p.q,r.v.unita)+', ':'')+euro(r.p.eur)+' <span class="muted">('+esc(r.p.fonti.join('; '))+')</span>':'niente, per ora')+'</li>'
+      +'<li><b>Differenza:</b> '+(diff>0?'+':'')+euro(diff)+'</li>'
+      +'</ul><p style="margin:6px 0">'+esc(spiegazione(r))+(r.cambiata?' <b>I numeri sono cambiati dopo la tua verifica.</b>':'')+'</p>'
+      +(chiusa?'<div class="muted">Verificata il '+esc(S.verificate[r.key].data)+'</div>':'')
+      +'<div class="row">'+pulsanteVerifica(r)+'</div></div>';
   };
-  let h='<div class="info">Qui ci sono le voci con pagamenti mancanti (❌), pagati meno del previsto (⚠️) o pagati in più senza motivo (➕). Quando hai controllato una voce, premi <b>Segna come verificata</b>: non comparirà più qui. Se poi arriva un nuovo pagamento che la cambia, tornerà tra le irrisolte.</div>';
+  let h='<div class="card"><h2>Dettagli delle voci che non tornano</h2><p>Qui trovi le voci in cui quello che ti aspettavi e quello che ti hanno pagato non coincidono: ❌ non pagato, ⚠️ pagato meno, ➕ pagato di più. Quando hai controllato una voce, premi <b>Segna come verificata</b> (puoi farlo anche dalla scheda Verifica). Se poi arriva un pagamento che la cambia, tornerà qui.</p>';
   const totMeno=aperte.reduce((t,r)=>t+Math.min(0,(r.p?r.p.eur:0)-(r.a?r.a.eur:0)),0), totPiu=aperte.reduce((t,r)=>t+Math.max(0,(r.p?r.p.eur:0)-(r.a?r.a.eur:0)),0);
-  if(aperte.length) h+='<div class="card"><b>'+aperte.length+'</b> voci da risolvere · mancano <b>'+euro(-totMeno)+'</b> · pagati in più <b>'+euro(totPiu)+'</b></div>';
-  else h+='<div class="card">Nessuna voce da risolvere. 🎉</div>';
+  if(aperte.length) h+='<p><b>'+aperte.length+'</b> '+(aperte.length===1?'voce aperta':'voci aperte')+' · mancano <b>'+euro(-totMeno)+'</b> · pagati in più <b>'+euro(totPiu)+'</b></p>';
+  else h+='<p>Nessuna voce aperta. 🎉</p>';
+  const mancanti=aperte.filter(r=>((r.p?r.p.eur:0)-(r.a?r.a.eur:0))<-0.005);
+  if(mancanti.length) h+='<div class="row"><button class="btn2" id="copiaUff">Copia elenco per l\'ufficio presenze</button></div><div id="uffMsg"></div>';
+  h+='</div>';
   h+=aperte.map(r=>blocco(r,false)).join('');
-  if(chiuse.length) h+='<details><summary><span>Verificate ('+chiuse.length+')</span><span>☑️</span></summary><div class="body">'+chiuse.map(r=>blocco(r,true)).join('')+'</div></details>';
+  if(chiuse.length) h+='<details><summary><span>Già verificate ('+chiuse.length+')</span><span>☑️</span></summary><div class="body">'+chiuse.map(r=>blocco(r,true)).join('')+'</div></details>';
   const el=document.getElementById('tab-risolvere'); el.innerHTML=h;
-  el.querySelectorAll('[data-ver]').forEach(b=>b.onclick=()=>{ S.verificate[b.dataset.ver]={impronta:b.dataset.imp,data:new Date().toLocaleDateString('it-IT')}; save(); render(); });
-  el.querySelectorAll('[data-riapri]').forEach(b=>b.onclick=()=>{ delete S.verificate[b.dataset.riapri]; save(); render(); });
+  collegaVerifica(el);
+  const cu=el.querySelector('#copiaUff');
+  if(cu) cu.onclick=async()=>{
+    const t='Richiesta di verifica di pagamenti dei turni\n\n'+mancanti.slice().sort((a,b)=>a.ym.localeCompare(b.ym)).map(r=>{
+      const g=giorniDellaVoce(r), usaQ=!r.p||!r.p.senzaQta, diff=(r.p?r.p.eur:0)-(r.a?r.a.eur:0);
+      return '- '+nomeMese(r.ym)+' · voce '+r.v.codice+' '+r.v.descr+(g.length?'\n  giorni lavorati: '+elencoGiorni(g,r.ym):'')
+        +'\n  atteso: '+(usaQ?fmtQ(r.a?r.a.q:0,r.v.unita)+' = ':'')+euro(r.a?r.a.eur:0)
+        +'\n  pagato: '+(r.p?(usaQ&&!r.p.senzaQta?fmtQ(r.p.q,r.v.unita)+' = ':'')+euro(r.p.eur)+' ('+r.p.fonti.join('; ')+')':'nessun pagamento')
+        +'\n  differenza: '+euro(diff);
+    }).join('\n\n')+'\n';
+    try{ await navigator.clipboard.writeText(t); el.querySelector('#uffMsg').innerHTML='<div class="okmsg">Elenco copiato: incollalo nella mail per l\'ufficio presenze e aggiungi il tuo nome.</div>'; }
+    catch(e){ el.querySelector('#uffMsg').innerHTML='<p class="muted">Non riesco a copiare da sola: seleziona il testo qui sotto e copialo.</p><textarea rows="10">'+esc(t)+'</textarea>'; }
+  };
 }
 
 /* ================= RELAZIONE (controlli automatici) ================= */
-const APP_VERSIONE='2026-12-12';
+const APP_VERSIONE='2026-12-13';
 // codici che non riguardano i turni (stipendio, indennità fisse, tredicesima, risultato…): ignorati di partenza
 const IGNORATE_DEFAULT=['10001','10007','10008','10009','10029','10034','10048','10049','10050','10116','13001','13005','13015','13017','13024','13025','13026','13073','25001','25003','25073'];
 function ignorata(c){ S.ignorate=S.ignorate||{}; if(c in S.ignorate) return !!S.ignorate[c]; return IGNORATE_DEFAULT.includes(c); }
