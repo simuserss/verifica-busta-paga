@@ -78,6 +78,8 @@ details .body{padding:0 14px 12px}
 .rule .del{padding:2px}
 .err{color:var(--red);font-size:14px;margin:6px 0}
 .okmsg{color:var(--ok);font-size:14px;margin:6px 0}
+.riep div{padding:5px 0;border-bottom:1px solid var(--line);font-size:14px}
+.riep .ric{display:inline-block;width:22px}
 .avvisoAI{background:#fde8e8;border:2px solid #c62828;color:#8e1111;border-radius:10px;padding:10px 12px;margin:8px 12px;font-size:14px;line-height:1.4}
 @media(min-width:800px){.avvisoAI{max-width:756px;margin:8px auto}}
 .var{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:2px 0 4px 8px}
@@ -296,7 +298,9 @@ function oreMin(q){
   return (neg?'−':'')+h+' h'+(m?' '+m+' min':'');
 }
 function fmtQ(q, unita){
-  if(unita==='ore') return num(q)+' ore'+(Math.abs(q%1)>0.001?' ('+oreMin(q)+')':'');
+  const uno=Math.abs(Math.abs(q)-1)<0.001;
+  if(unita==='ore') return num(q)+(uno?' ora':' ore')+(Math.abs(q%1)>0.001?' ('+oreMin(q)+')':'');
+  if(unita==='turni') return num(q)+(uno?' turno':' turni');
   return num(q)+' '+unita;
 }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -654,28 +658,101 @@ function dettagli(r){
   if(r.p) det+='<div class="muted">Pagato: '+r.p.fonti.map(esc).join('; ')+'</div>';
   return det;
 }
+let vistaVer=null;
+const ORDINE_GIORNO=['❌','⚠️','⏳','➕','↔️','☑️','✅'];
+function iconaRis(r){ return r.verificata ? '☑️' : r.st.ic; }
+function testoBreveRis(r){
+  const ic=iconaRis(r);
+  const usaQ=!r.p || !r.p.senzaQta;
+  const att=r.a?(usaQ?fmtQ(r.a.q,r.v.unita):euro(r.a.eur)):'0', pag=r.p?(usaQ?fmtQ(r.p.q,r.v.unita):euro(r.p.eur)):'niente';
+  if(ic==='⚠️') return 'pagato '+pag+' su '+att+' nel mese';
+  if(ic==='❌') return 'non pagato ('+att+' attesi)';
+  if(ic==='⏳') return 'in attesa ('+att+' attesi)';
+  if(ic==='➕') return r.a&&Math.abs(r.a.q)>0.001||r.a&&r.a.eur ? 'pagato '+pag+', più dei '+att+' attesi' : 'pagato '+pag+', ma nel calendario non risulta';
+  if(ic==='↔️') return 'pagato in un mese vicino (il totale torna)';
+  if(ic==='☑️') return 'verificato da te';
+  if(!r.p) return 'niente da pagare';
+  return 'pagato '+pag;
+}
+function tabellaMese(ym, ris){
+  const righe=[]; let totA=0, totP=0;
+  for(const r of ris.filter(x=>x.ym===ym)){
+    const ic=iconaRis(r);
+    if(r.v.verifica!=='mostra'){ totA+=r.a?r.a.eur:0; totP+=r.p?r.p.eur:0; }
+    const testo = r.verificata ? 'segnata come verificata ('+esc(r.st.t)+')' : r.st.t + (r.cambiata?' — <b>cambiata dopo la tua verifica</b>':'');
+    righe.push('<tr><td><b>'+r.v.codice+'</b><br><span class="muted">'+esc(r.v.descr)+'</span></td><td>'+cellaAtteso(r)+'</td><td>'+cellaPagato(r)+'</td><td class="st">'+ic+'</td></tr><tr><td colspan="4" style="border-bottom:2px solid var(--line)"><span>'+testo+'</span>'+dettagli(r)+'</td></tr>');
+  }
+  if(!righe.length) return '<p class="muted">Nessuna voce per questo mese.</p>';
+  righe.push('<tr><td><b>Totale</b></td><td><b>'+euro(totA)+'</b></td><td><b>'+euro(totP)+'</b></td><td></td></tr>');
+  return '<table><tr><th>Voce</th><th>Atteso</th><th>Pagato</th><th></th></tr>'+righe.join('')+'</table>';
+}
+// stato di un'attività del calendario = il peggiore tra le voci che genera (nel mese)
+function statoAttivita(a, giorno, perVoce){
+  let peggiore=null; const voci=[];
+  for(const x of vociAttesa(a, giorno)){
+    const r=perVoce[x.codice]; if(!r) continue;
+    if(r.v.verifica==='mostra' || r.st.ic==='ℹ️') continue;
+    const ic=iconaRis(r);
+    if(!voci.some(v=>v.r===r)) voci.push({r,x});
+    if(peggiore===null || ORDINE_GIORNO.indexOf(ic)<ORDINE_GIORNO.indexOf(peggiore)) peggiore=ic;
+  }
+  return {ic:peggiore, voci};
+}
 function renderVerifica(){
   const ris=calcolaRisultati();
-  const mesi=[...new Set(ris.map(r=>r.ym))];
-  let h='';
-  if(!S.buste.length) h+='<div class="info">Non hai ancora incollato nessuna busta paga. Le voci risultano "in attesa" finché non la aggiungi nella scheda <b>Busta paga</b>.</div>';
-  if(!mesi.length) h+='<div class="card"><p class="muted">Niente da verificare: segna le attività nel calendario e incolla le buste paga.</p></div>';
-  const ordine=['❌','⚠️','➕','⏳','↔️','✅'];
-  for(const ym of mesi){
-    const righe=[]; let peggiore='✅', totA=0, totP=0;
-    for(const r of ris.filter(x=>x.ym===ym)){
-      const ic = r.verificata ? '☑️' : r.st.ic;
-      if(ordine.includes(ic) && ordine.indexOf(ic)<ordine.indexOf(peggiore)) peggiore=ic;
-      if(r.v.verifica!=='mostra'){ totA+=r.a?r.a.eur:0; totP+=r.p?r.p.eur:0; }
-      const testo = r.verificata ? 'segnata come verificata ('+esc(r.st.t)+')' : r.st.t + (r.cambiata?' — <b>cambiata dopo la tua verifica</b>':'');
-      righe.push('<tr><td><b>'+r.v.codice+'</b><br><span class="muted">'+esc(r.v.descr)+'</span></td><td>'+cellaAtteso(r)+'</td><td>'+cellaPagato(r)+'</td><td class="st">'+ic+'</td></tr><tr><td colspan="4" style="border-bottom:2px solid var(--line)"><span>'+testo+'</span>'+dettagli(r)+'</td></tr>');
-    }
-    if(!ris.some(x=>x.ym===ym && x.registrato)) peggiore='ℹ️';
-    righe.push('<tr><td><b>Totale</b></td><td><b>'+euro(totA)+'</b></td><td><b>'+euro(totP)+'</b></td><td></td></tr>');
-    h+='<details'+(ym===mesi[0]?' open':'')+'><summary><span style="text-transform:capitalize">'+nomeMese(ym)+'</span><span>'+peggiore+'</span></summary><div class="body"><table><tr><th>Voce</th><th>Atteso</th><th>Pagato</th><th></th></tr>'+righe.join('')+'</table></div></details>';
+  if(!vistaVer){
+    const oggiYM=oggi().slice(0,7), mesi=[...new Set(ris.map(r=>r.ym))].filter(m=>m<=oggiYM).sort();
+    const ym=mesi.length?mesi[mesi.length-1]:oggiYM; vistaVer={y:+ym.slice(0,4), m:+ym.slice(5,7)};
   }
-  h+='<div class="card muted">✅ corretto · ⏳ in attesa (normale fino a circa 4 mesi) · ⚠️ pagato meno del previsto o tariffa diversa · ❌ non pagato · ➕ pagato più del previsto · ↔️ pagato in un mese diverso · ☑️ verificata da te · ℹ️ solo informativo</div>';
-  document.getElementById('tab-verifica').innerHTML=h;
+  const {y,m}=vistaVer, ym=y+'-'+pad(m);
+  const delMese=ris.filter(r=>r.ym===ym), perVoce={}; for(const r of delMese) perVoce[r.v.codice]=r;
+  const registrato=mesiConAttivita().has(ym);
+  let h='';
+  if(!S.buste.length) h+='<div class="info">Non hai ancora incollato nessuna busta paga: tutto risulta "in attesa" finché non la aggiungi nella scheda <b>Busta paga</b>.</div>';
+  // riepilogo del mese
+  h+='<div class="card"><div class="calhead"><button id="vprev" aria-label="Mese precedente">‹</button><b>'+MESI[m-1]+' '+y+'</b><button id="vnext" aria-label="Mese successivo">›</button></div>';
+  const righeRiep=delMese.filter(r=>r.v.verifica!=='mostra' && r.st.ic!=='ℹ️');
+  if(!registrato && delMese.length) h+='<div class="info">In questo mese non hai segnato attività nel calendario: i pagamenti sono mostrati sotto, ma non vengono controllati.</div>';
+  if(registrato && righeRiep.length){
+    h+='<div class="riep">'+righeRiep.sort((a,b)=>ORDINE_GIORNO.indexOf(iconaRis(a))-ORDINE_GIORNO.indexOf(iconaRis(b))).map(r=>'<div><span class="ric">'+iconaRis(r)+'</span> <b>'+esc(r.v.descr.toLowerCase())+'</b> <span class="muted">('+r.v.codice+')</span>: '+esc(testoBreveRis(r))+'</div>').join('')+'</div>';
+  } else if(registrato) h+='<p class="muted">Nessuna voce da controllare in questo mese.</p>';
+  // calendario
+  const primo=ymd(y,m,1), sposta=(parseD(primo).getUTCDay()+6)%7, nGiorni=new Date(Date.UTC(y,m,0)).getUTCDate(), oggiS=oggi();
+  h+='<div class="cal" style="margin-top:10px">';
+  ['L','M','M','G','V','S','D'].forEach((g,i)=>h+='<div class="dow'+(i===6?' f':'')+'">'+g+'</div>');
+  for(let i=0;i<sposta;i++) h+='<div></div>';
+  for(let d=1; d<=nGiorni; d++){
+    const s=ymd(y,m,d), atts=S.attivita[s]||[];
+    const cls=['day']; if(isFestivo(s)) cls.push('fest'); else if(isPrefestivo(s)) cls.push('pref'); if(s===oggiS) cls.push('today');
+    h+='<div class="'+cls.join(' ')+'" data-d="'+s+'"><span class="n">'+d+'</span>';
+    for(const a of atts){ const st=statoAttivita(a,s,perVoce); h+='<span class="chip '+ACT[a.tipo].cls+'">'+esc(etichettaBreve(a))+(st.ic?' '+st.ic:'')+'</span>'; }
+    h+='</div>';
+  }
+  h+='</div><p class="muted" style="margin-top:8px">La busta paga dice quanto è stato pagato nel mese, non quale giorno: se nel mese manca qualcosa, il simbolo ⚠️ compare su tutte le attività di quel tipo. Tocca un giorno per il dettaglio.</p>';
+  h+='<div class="muted" style="font-size:12px">✅ pagato · ⏳ in attesa (normale fino a circa 4 mesi) · ⚠️ pagato in parte · ❌ non pagato · ➕ pagato più del previsto · ↔️ pagato in un mese vicino · ☑️ verificato da te</div></div>';
+  // dettaglio voci
+  h+='<details><summary><span>Dettaglio delle voci di '+MESI[m-1]+'</span><span class="muted">numeri</span></summary><div class="body">'+tabellaMese(ym, ris)+'</div></details>';
+  const el=document.getElementById('tab-verifica'); el.innerHTML=h;
+  el.querySelector('#vprev').onclick=()=>{ vistaVer.m--; if(vistaVer.m<1){vistaVer.m=12;vistaVer.y--;} renderVerifica(); };
+  el.querySelector('#vnext').onclick=()=>{ vistaVer.m++; if(vistaVer.m>12){vistaVer.m=1;vistaVer.y++;} renderVerifica(); };
+  el.querySelectorAll('.day').forEach(x=>x.onclick=()=>dettaglioGiornoVerifica(x.dataset.d, perVoce));
+}
+function dettaglioGiornoVerifica(s, perVoce){
+  const atts=S.attivita[s]||[];
+  let h='<h2 style="text-transform:capitalize">'+nomeGiorno(s)+'</h2>';
+  if(!atts.length) h+='<p class="muted">Nessuna attività segnata in questo giorno.</p>';
+  for(const a of atts){
+    const st=statoAttivita(a,s,perVoce);
+    h+='<div class="card" style="margin:8px 0"><b>'+esc(etichettaLunga(a))+'</b> '+(st.ic||'')+'<ul class="rel">';
+    for(const x of vociAttesa(a,s)){
+      const r=perVoce[x.codice], v=voceDi(x.codice);
+      h+='<li><b>'+x.codice+'</b> '+esc(v.descr)+': questo giorno '+(x.q>0?'+':'')+fmtQ(x.q,v.unita)+' = '+euro(x.eur)
+        +'<br><span class="muted">Nel mese: '+(r?(v.verifica==='mostra'?'voce non controllata':iconaRis(r)+' '+esc(testoBreveRis(r))):'nessun dato')+'</span></li>';
+    }
+    h+='</ul></div>';
+  }
+  h+='<div class="row"><button class="btn2" id="chiudiG">Chiudi</button></div>';
+  apriModal(h); document.getElementById('chiudiG').onclick=chiudiModal;
 }
 function renderRisolvere(){
   const ris=calcolaRisultati().filter(r=>r.problema);
@@ -700,7 +777,7 @@ function renderRisolvere(){
 }
 
 /* ================= RELAZIONE (controlli automatici) ================= */
-const APP_VERSIONE='2026-11-30';
+const APP_VERSIONE='2026-12-12';
 // codici che non riguardano i turni (stipendio, indennità fisse, tredicesima, risultato…): ignorati di partenza
 const IGNORATE_DEFAULT=['10001','10007','10008','10009','10029','10034','10048','10049','10050','10116','13001','13005','13015','13017','13024','13025','13026','13073','25001','25003','25073'];
 function ignorata(c){ S.ignorate=S.ignorate||{}; if(c in S.ignorate) return !!S.ignorate[c]; return IGNORATE_DEFAULT.includes(c); }
@@ -735,7 +812,7 @@ function calcolaRelazione(){
     const det=x.lista.sort((a,b)=>a.ym.localeCompare(b.ym)).map(r=>nomeMese(r.ym)+': attesi '+fmtQ(r.a?r.a.q:0,r.v.unita)+(relImporti?' ('+euro(r.a?r.a.eur:0)+')':'')+', pagati '+(r.p&&r.p.senzaQta&&!r.p.q ? (relImporti?euro(r.p.eur):'(importo omesso)') : fmtQ(r.p?r.p.q:0,r.v.unita)+(relImporti?' ('+euro(r.p?r.p.eur:0)+')':''))+' '+r.st.ic);
     const rapp=x.lista.filter(r=>r.a&&r.p&&r.a.eur>0).map(r=>r.p.eur/r.a.eur);
     let schema='';
-    if(rapp.length>=2){ const m=rapp.reduce((s,v)=>s+v,0)/rapp.length; if(rapp.every(v=>Math.abs(v-m)<=0.1)) schema=' Schema: pagato sempre circa il '+Math.round(m*100)+'% del previsto.'; }
+    if(rapp.length>=2 && rapp.length===x.lista.length){ const m=rapp.reduce((s,v)=>s+v,0)/rapp.length; if(rapp.every(v=>Math.abs(v-m)<=0.1)) schema=' Schema: pagato sempre circa il '+Math.round(m*100)+'% del previsto.'; }
     if(x.lista.every(r=>r.st.ic==='➕')) schema+=' Schema: sempre pagato più del previsto.';
     if(x.lista.every(r=>r.st.ic==='❌')) schema+=' Schema: mai pagato.';
     ricorrenti.push({testo:c+' '+x.v.descr+' — non torna in '+x.lista.length+' mesi su '+(controllati[c]||x.lista.length)+' controllati.'+schema+'\n     '+det.join('\n     ')});
