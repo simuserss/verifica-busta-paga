@@ -116,7 +116,7 @@ ul.rel li{margin:6px 0;font-size:14px}
   <button data-tab="cal" class="on">Calendario</button>
   <button data-tab="busta">Busta paga</button>
   <button data-tab="verifica">Verifica</button>
-  <button data-tab="risolvere" id="tabRis">Dettagli da leggere</button>
+  <button data-tab="risolvere" id="tabRis">Nel dettaglio</button>
   <button data-tab="relazione">Relazione</button>
   <button data-tab="legenda">Legenda</button>
   <button data-tab="dati">Dati</button>
@@ -649,7 +649,7 @@ function calcolaRisultati(){
   return out;
 }
 function aggiornaContatore(){
-  try{ const n=calcolaRisultati().filter(r=>r.problema&&!r.verificata).length; document.getElementById('tabRis').textContent='Dettagli da leggere'+(n?' ('+n+')':''); }catch(e){}
+  try{ const n=calcolaRisultati().filter(r=>r.problema&&!r.verificata).length; document.getElementById('tabRis').textContent='Nel dettaglio'+(n?' ('+n+')':''); }catch(e){}
 }
 function cellaAtteso(r){ return !r.a ? '—' : fmtQ(r.a.q,r.v.unita)+'<br><span class="muted">'+euro(r.a.eur)+'</span>'; }
 function cellaPagato(r){ return !r.p ? '—' : (r.p.senzaQta && !r.p.q ? '' : fmtQ(r.p.q,r.v.unita)+'<br>')+'<span class="muted">'+euro(r.p.eur)+'</span>'; }
@@ -805,7 +805,7 @@ function renderRisolvere(){
       +(chiusa?'<div class="muted">Verificata il '+esc(S.verificate[r.key].data)+'</div>':'')
       +'<div class="row">'+pulsanteVerifica(r)+'</div></div>';
   };
-  let h='<div class="card"><h2>Dettagli delle voci che non tornano</h2><p>Qui trovi le voci in cui quello che ti aspettavi e quello che ti hanno pagato non coincidono: ❌ non pagato, ⚠️ pagato meno, ➕ pagato di più. Quando hai controllato una voce, premi <b>Segna come verificata</b> (puoi farlo anche dalla scheda Verifica). Se poi arriva un pagamento che la cambia, tornerà qui.</p>';
+  let h='<div class="card"><h2>Dettagli dei pagamenti che non tornano</h2><p>Qui trovi le voci in cui quello che ti aspettavi e quello che ti hanno pagato non coincidono: ❌ non pagato, ⚠️ pagato meno, ➕ pagato di più. Quando hai controllato una voce, premi <b>Segna come verificata</b> (puoi farlo anche dalla scheda Verifica). Se poi arriva un pagamento che la cambia, tornerà qui.</p>';
   const totMeno=aperte.reduce((t,r)=>t+Math.min(0,(r.p?r.p.eur:0)-(r.a?r.a.eur:0)),0), totPiu=aperte.reduce((t,r)=>t+Math.max(0,(r.p?r.p.eur:0)-(r.a?r.a.eur:0)),0);
   if(aperte.length) h+='<p><b>'+aperte.length+'</b> '+(aperte.length===1?'voce aperta':'voci aperte')+' · mancano <b>'+euro(-totMeno)+'</b> · pagati in più <b>'+euro(totPiu)+'</b></p>';
   else h+='<p>Nessuna voce aperta. 🎉</p>';
@@ -831,7 +831,7 @@ function renderRisolvere(){
 }
 
 /* ================= RELAZIONE (controlli automatici) ================= */
-const APP_VERSIONE='2026-12-13';
+const APP_VERSIONE='2026-12-13b';
 // codici che non riguardano i turni (stipendio, indennità fisse, tredicesima, risultato…): ignorati di partenza
 const IGNORATE_DEFAULT=['10001','10007','10008','10009','10029','10034','10048','10049','10050','10116','13001','13005','13015','13017','13024','13025','13026','13073','25001','25003','25073'];
 function ignorata(c){ S.ignorate=S.ignorate||{}; if(c in S.ignorate) return !!S.ignorate[c]; return IGNORATE_DEFAULT.includes(c); }
