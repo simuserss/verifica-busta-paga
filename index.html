@@ -89,7 +89,8 @@ button.link{background:none;border:0;color:var(--accent);font-size:12px;padding:
 ul.rel{padding-left:18px;margin:4px 0}
 ul.rel li{margin:6px 0;font-size:14px}
 #statoAccount{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px;font-size:12px}
-.pill{background:#eef1f5;border-radius:10px;padding:2px 8px;color:#344}
+.pill{background:#eef1f5;border-radius:10px;padding:2px 8px;color:#344;border:0;font:inherit}
+.pillErr{background:#fde8e8;color:#8e1111;cursor:pointer;text-decoration:underline}
 .btn2.piccolo{padding:3px 10px;font-size:12px}
 #benvenuto{position:fixed;inset:0;background:var(--bg);z-index:40;overflow:auto}
 #benvenuto[hidden]{display:none}
@@ -831,7 +832,7 @@ function renderRisolvere(){
 }
 
 /* ================= RELAZIONE (controlli automatici) ================= */
-const APP_VERSIONE='2026-12-13b';
+const APP_VERSIONE='2026-12-17';
 // codici che non riguardano i turni (stipendio, indennità fisse, tredicesima, risultato…): ignorati di partenza
 const IGNORATE_DEFAULT=['10001','10007','10008','10009','10029','10034','10048','10049','10050','10116','13001','13005','13015','13017','13024','13025','13026','13073','25001','25003','25073'];
 function ignorata(c){ S.ignorate=S.ignorate||{}; if(c in S.ignorate) return !!S.ignorate[c]; return IGNORATE_DEFAULT.includes(c); }
@@ -1105,7 +1106,7 @@ async function token(){
   if(SESS.idToken && Date.now()<SESS.scade) return SESS.idToken;
   const r=await fetch('https://securetoken.googleapis.com/v1/token?key='+FB.apiKey,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=refresh_token&refresh_token='+encodeURIComponent(SESS.refreshToken)});
   const j=await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
+  if(!r.ok){ const e=new Error('ACCESSO '+((j.error&&j.error.message)||('HTTP '+r.status))); e.codice=r.status; throw e; }
   salvaToken(j); return SESS.idToken;
 }
 
@@ -1115,7 +1116,7 @@ async function leggiDoc(){
   const r=await fetch(urlDoc(),{headers:{Authorization:'Bearer '+await token()}});
   if(r.status===404) return null;
   const j=await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
+  if(!r.ok){ const e=new Error(((j.error&&j.error.status)||'HTTP '+r.status)+' '+((j.error&&j.error.message)||'')); e.codice=r.status; throw e; }
   const f={}; for(const [k,v] of Object.entries(j.fields||{})) f[k]=v.stringValue!==undefined?v.stringValue:v.integerValue;
   f.updateTime=j.updateTime; return f;
 }
@@ -1124,7 +1125,7 @@ async function scriviDoc(campi, precondizione){
   let url=urlDoc(); if(precondizione) url+='?'+precondizione;
   const r=await fetch(url,{method:'PATCH',headers:{Authorization:'Bearer '+await token(),'Content-Type':'application/json'},body:JSON.stringify({fields})});
   const j=await r.json().catch(()=>({}));
-  if(!r.ok){ const e=new Error((j.error&&j.error.status)||('HTTP '+r.status)); e.codice=r.status; throw e; }
+  if(!r.ok){ const e=new Error(((j.error&&j.error.status)||'HTTP '+r.status)+' '+((j.error&&j.error.message)||'')); e.codice=r.status; throw e; }
   return j.updateTime;
 }
 
@@ -1149,12 +1150,39 @@ async function sincronizza(){
     SESS.updateTime = await scriviDoc(await campiDaSalvare(), pre);
     inAttesa=false; statoSync='ok'; ricordaSessione(); mostraStato();
   }catch(e){
-    if(e.codice===400 || e.codice===409 || e.message==='FAILED_PRECONDITION' || e.message==='ALREADY_EXISTS'){
-      // modificato da un altro dispositivo nel frattempo: si carica la versione più recente
-      inAttesa=false; await scarica(true);
-      avviso('I dati erano stati modificati su un altro dispositivo: ho caricato la versione più recente. Controlla l\'ultima modifica che hai fatto e, se serve, ripetila.');
-    } else { statoSync='offline'; mostraStato(); clearTimeout(timerSync); timerSync=setTimeout(sincronizza, 30000); }
+    if(e.codice===409 || /FAILED_PRECONDITION|ALREADY_EXISTS/.test(e.message)){
+      // modificato anche da un altro dispositivo: si uniscono le due versioni, senza perdere le modifiche fatte qui
+      try{
+        const d=await leggiDoc();
+        const remoto=d?JSON.parse(dec.decode(await decifra(SESS.dek, d.dati))):nuovoStato();
+        S=unisciDati(remoto, S); sistemaStato();
+        SESS.updateTime=d?d.updateTime:null;
+        SESS.updateTime=await scriviDoc(await campiDaSalvare(), SESS.updateTime?'currentDocument.updateTime='+encodeURIComponent(SESS.updateTime):'currentDocument.exists=false');
+        inAttesa=false; statoSync='ok'; salvaLocale(); ricordaSessione(); mostraStato(); render();
+        avviso('I dati erano stati modificati anche su un altro dispositivo: ho unito le due versioni.');
+      }catch(e2){ segnaErrore(e2); }
+    } else segnaErrore(e);
   }
+}
+let ultimoErrore='';
+function segnaErrore(e){
+  const msg=String(e&&e.message||e); ultimoErrore=msg;
+  if(!navigator.onLine || /Failed to fetch|NetworkError|Load failed|network/i.test(msg)) statoSync='offline';
+  else if(/^ACCESSO|TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_NOT_FOUND|USER_DISABLED|INVALID_ID_TOKEN|UNAUTHENTICATED|PERMISSION_DENIED/.test(msg) || e.codice===401 || e.codice===403) statoSync='sessione';
+  else statoSync='errore';
+  mostraStato();
+  clearTimeout(timerSync);
+  if(statoSync!=='sessione') timerSync=setTimeout(()=>{ inAttesa?sincronizza():scarica(true); }, 30000);
+}
+// unisce due versioni dei dati: per ogni giorno e ogni busta vale quella di questo dispositivo
+function unisciDati(remoto, locale){
+  const r=JSON.parse(JSON.stringify(remoto));
+  r.attivita=Object.assign({}, remoto.attivita||{}, locale.attivita||{});
+  const buste={}; for(const b of (remoto.buste||[])) buste[b.mese]=b; for(const b of (locale.buste||[])) buste[b.mese]=b; r.buste=Object.values(buste);
+  r.verificate=Object.assign({}, remoto.verificate||{}, locale.verificate||{});
+  r.ignorate=Object.assign({}, remoto.ignorate||{}, locale.ignorate||{});
+  r.legenda=locale.legenda||remoto.legenda; r.categoria=locale.categoria||remoto.categoria;
+  return r;
 }
 async function scarica(forza){
   if(!SESS || (inAttesa && !forza)) return;
@@ -1165,7 +1193,7 @@ async function scarica(forza){
     const dati=JSON.parse(dec.decode(await decifra(SESS.dek, d.dati)));
     S=dati; sistemaStato(); SESS.updateTime=d.updateTime; SESS.campiChiavi={sale:d.sale,chiavePwd:d.chiavePwd,chiaveRec:d.chiaveRec};
     salvaLocale(); ricordaSessione(); statoSync='ok'; mostraStato(); render();
-  }catch(e){ statoSync='offline'; mostraStato(); }
+  }catch(e){ segnaErrore(e); }
 }
 function salvaLocale(){
   if(SESS && !SESS.ricorda) return;              // su un computer non tuo non si salva niente
@@ -1270,9 +1298,48 @@ function avviso(t){
 function mostraStato(){
   const el=document.getElementById('statoAccount'); if(!el) return;
   if(!SESS){ el.innerHTML='<span class="pill">📱 Solo su questo dispositivo</span>'; return; }
-  const s={salvo:'⏳ salvataggio…',ok:'✓ salvato online',offline:'⚠️ non salvato online (manca la connessione?)',errore:'⚠️ errore di salvataggio'}[statoSync]||'';
-  el.innerHTML='<span class="pill">🔒 '+esc(SESS.email)+(SESS.ricorda?'':' · computer non tuo')+'</span> <span class="pill">'+s+'</span> <button class="btn2 piccolo" id="btnEsci">Esci</button>';
-  document.getElementById('btnEsci').onclick=async()=>{ if(inAttesa){ await sincronizza(); } esci(); };
+  const s={salvo:'⏳ salvataggio…',ok:'✓ salvato online',offline:'⚠️ non salvato online: nessuna connessione — tocca qui',errore:'⚠️ non salvato online — tocca qui',sessione:'⚠️ accesso scaduto — tocca qui per rientrare'}[statoSync]||'';
+  const problema=['offline','errore','sessione'].includes(statoSync);
+  el.innerHTML='<span class="pill">🔒 '+esc(SESS.email)+(SESS.ricorda?'':' · computer non tuo')+'</span> '+(problema?'<button class="pill pillErr" id="btnStato">'+s+'</button>':'<span class="pill">'+s+'</span>')+' <button class="btn2 piccolo" id="btnEsci">Esci</button>';
+  if(problema) document.getElementById('btnStato').onclick=mostraProblemaSync;
+  document.getElementById('btnEsci').onclick=async()=>{
+    if(inAttesa) await sincronizza();
+    if(inAttesa || problema) conferma('Alcune modifiche non sono ancora salvate online: se esci adesso, da questo dispositivo spariscono. Prima fai un backup (scheda Dati) oppure risolvi il problema di salvataggio.','Esci comunque',()=>esci());
+    else esci();
+  };
+}
+function mostraProblemaSync(){
+  const testo={
+    offline:'Il dispositivo non riesce a raggiungere il servizio online. Appena la connessione torna, l\'app riprova da sola.',
+    errore:'Il servizio online ha risposto con un errore. L\'app riprova da sola ogni 30 secondi.',
+    sessione:'L\'accesso al tuo account è scaduto (succede per esempio se hai cambiato la password da un altro dispositivo). Rientra con la tua password: le modifiche fatte qui non vanno perse.'
+  }[statoSync]||'';
+  apriModal('<h2>Salvataggio online</h2><p>'+testo+'</p><div class="info">I tuoi dati sono al sicuro su questo dispositivo. Non premere "Esci" finché in alto non torna <b>✓ salvato online</b>. Per sicurezza puoi fare un backup dalla scheda Dati.</div>'
+    +'<p class="muted" style="font-size:12px">Dettaglio tecnico (da mandare a chi gestisce l\'app se il problema resta): '+esc(ultimoErrore||'—')+'</p>'
+    +'<div class="row">'+(statoSync==='sessione'?'<button class="btn" id="rientra">Accedi di nuovo</button>':'<button class="btn" id="riprova">Riprova ora</button>')+'<button class="btn2" id="chiudiS">Chiudi</button></div>');
+  document.getElementById('chiudiS').onclick=chiudiModal;
+  const rp=document.getElementById('riprova'); if(rp) rp.onclick=()=>{ chiudiModal(); statoSync='salvo'; mostraStato(); inAttesa?sincronizza():scarica(true); };
+  const ri=document.getElementById('rientra'); if(ri) ri.onclick=()=>{ chiudiModal(); mostraRiaccesso(); };
+}
+function mostraRiaccesso(errore){
+  const email=SESS.email, ricorda=SESS.ricorda;
+  const ov=schermata('<h2>Accedi di nuovo</h2>'+(errore?'<div class="err">'+esc(errore)+'</div>':'')
+    +'<p>Account: <b>'+esc(email)+'</b></p><label>Password<input id="pw" type="password" autocomplete="current-password"></label>'
+    +'<div class="row"><button class="btn" id="vai">Accedi</button><button class="btn2" id="annulla">Annulla</button></div><div id="att"></div>');
+  ov.querySelector('#annulla').onclick=()=>chiudiSchermata();
+  const vai=async()=>{
+    const pw=ov.querySelector('#pw').value; if(!pw) return mostraRiaccesso('Scrivi la password.');
+    const locale=S, pend=inAttesa, sessVecchia=SESS;
+    ov.querySelector('#att').innerHTML='<p class="muted">Accesso in corso…</p>';
+    try{
+      const r=await accedi(email,pw,ricorda);
+      if(r==='serve-codice'){ mostraChiediCodice(); return; }
+      if(pend){ S=unisciDati(S, locale); sistemaStato(); salvaLocale(); chiudiSchermata(); programmaSync(); }
+      else chiudiSchermata();
+      avviso('Sei di nuovo collegata.');
+    }catch(e){ SESS=sessVecchia; S=locale; mostraRiaccesso(errIt(e)); }
+  };
+  ov.querySelector('#vai').onclick=vai; ov.querySelector('#pw').onkeydown=e=>{ if(e.key==='Enter') vai(); };
 }
 function schermata(html){
   let ov=document.getElementById('benvenuto');
